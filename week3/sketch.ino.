@@ -1,0 +1,298 @@
+#include <WiFi.h>
+#include <PubSubClient.h>
+#include <Wire.h>
+#include <Adafruit_MPU6050.h>
+#include <Adafruit_Sensor.h>
+#include <LittleFS.h>
+
+// ---------- HARDWARE ----------
+#define LED_PIN 2
+#define BUTTON_PIN 4
+
+Adafruit_MPU6050 mpu;
+
+// ---------- WIFI ----------
+const char* ssid = "Wokwi-GUEST";
+const char* password = "";
+
+// ---------- MQTT ----------
+const char* mqtt_server = "broker.hivemq.com";
+const int mqtt_port = 1883;
+const char* topic = "altrion/sensorhub/esp32/test01";
+
+WiFiClient espClient;
+PubSubClient mqttClient(espClient);
+
+// ---------- LITTLEFS ----------
+#define LOG_FILE "/sensor_log.txt"
+#define OLD_LOG_FILE "/sensor_old.txt"
+#define MAX_FILE_SIZE 2048
+
+// ---------- SENSOR DATA ----------
+struct SensorData {
+  unsigned long timestamp;
+  float accelerationX;
+};
+
+// ---------- FREERTOS OBJECTS ----------
+#define QUEUE_SIZE 50
+
+QueueHandle_t logQueue;
+QueueHandle_t mqttQueue;
+SemaphoreHandle_t buttonSemaphore;
+
+// ---------- BUTTON ISR ----------
+void IRAM_ATTR buttonISR() {
+  BaseType_t higherPriorityTaskWoken = pdFALSE;
+
+  xSemaphoreGiveFromISR(
+    buttonSemaphore,
+    &higherPriorityTaskWoken
+  );
+
+  if (higherPriorityTaskWoken == pdTRUE) {
+    portYIELD_FROM_ISR();
+  }
+}
+
+// ---------- QUEUE HELPER ----------
+void enqueueLatest(QueueHandle_t queue, SensorData data) {
+  if (xQueueSend(queue, &data, 0) != pdPASS) {
+    SensorData discarded;
+    xQueueReceive(queue, &discarded, 0);
+    xQueueSend(queue, &data, 0);
+  }
+}
+
+// ---------- LOG ROTATION ----------
+void rotateLogFile() {
+  if (!LittleFS.exists(LOG_FILE)) return;
+
+  File file = LittleFS.open(LOG_FILE, "r");
+  if (!file) return;
+
+  size_t fileSize = file.size();
+  file.close();
+
+  if (fileSize >= MAX_FILE_SIZE) {
+    if (LittleFS.exists(OLD_LOG_FILE)) {
+      LittleFS.remove(OLD_LOG_FILE);
+    }
+
+    if (LittleFS.rename(LOG_FILE, OLD_LOG_FILE)) {
+      Serial.println("Log file rotated!");
+    } else {
+      Serial.println("Log rotation failed!");
+    }
+  }
+}
+
+// ---------- WIFI CONNECTION ----------
+bool connectWiFi() {
+  if (WiFi.status() == WL_CONNECTED) return true;
+
+  Serial.println("Connecting to WiFi...");
+  WiFi.begin(ssid, password);
+
+  while (WiFi.status() != WL_CONNECTED) {
+    vTaskDelay(pdMS_TO_TICKS(500));
+    Serial.print(".");
+  }
+
+  Serial.println("\nWiFi connected!");
+  return true;
+}
+
+// ---------- MQTT CONNECTION ----------
+void connectMQTT() {
+  while (!mqttClient.connected()) {
+    if (WiFi.status() != WL_CONNECTED) {
+      connectWiFi();
+    }
+
+    Serial.println("Connecting to MQTT...");
+
+    if (mqttClient.connect("ESP32_SensorHub_Week3")) {
+      Serial.println("MQTT connected!");
+    } else {
+      Serial.print("MQTT connection failed. State: ");
+      Serial.println(mqttClient.state());
+      vTaskDelay(pdMS_TO_TICKS(2000));
+    }
+  }
+}
+
+// ---------- TASK 1: SENSOR READING ----------
+void sensorTask(void *parameter) {
+  TickType_t lastWakeTime = xTaskGetTickCount();
+
+  for (;;) {
+    sensors_event_t a, g, temp;
+    mpu.getEvent(&a, &g, &temp);
+
+    SensorData data;
+    data.timestamp = millis();
+    data.accelerationX = a.acceleration.x;
+
+    enqueueLatest(logQueue, data);
+    enqueueLatest(mqttQueue, data);
+
+    vTaskDelayUntil(
+      &lastWakeTime,
+      pdMS_TO_TICKS(1000)
+    );
+  }
+}
+
+// ---------- TASK 2: LITTLEFS LOGGING ----------
+void loggingTask(void *parameter) {
+  SensorData data;
+
+  for (;;) {
+    if (xQueueReceive(logQueue, &data, portMAX_DELAY) == pdPASS) {
+      rotateLogFile();
+
+      File file = LittleFS.open(LOG_FILE, "a");
+
+      if (file) {
+        file.print("Timestamp: ");
+        file.print(data.timestamp);
+        file.print(" ms, Acceleration X: ");
+        file.println(data.accelerationX, 2);
+        file.close();
+
+        Serial.println("Reading saved to LittleFS");
+      } else {
+        Serial.println("File opening failed!");
+      }
+    }
+  }
+}
+
+// ---------- TASK 3: MQTT PUBLISHING ----------
+void mqttTask(void *parameter) {
+  SensorData data;
+
+  for (;;) {
+    if (WiFi.status() != WL_CONNECTED) {
+      connectWiFi();
+    }
+
+    if (!mqttClient.connected()) {
+      connectMQTT();
+    }
+
+    mqttClient.loop();
+
+    if (xQueueReceive(mqttQueue, &data, pdMS_TO_TICKS(200)) == pdPASS) {
+      char message[120];
+
+      snprintf(
+        message,
+        sizeof(message),
+        "{\"timestamp\":%lu,\"acceleration_x\":%.2f}",
+        data.timestamp,
+        data.accelerationX
+      );
+
+      if (mqttClient.publish(topic, message)) {
+        Serial.print("MQTT Published: ");
+        Serial.println(message);
+      } else {
+        Serial.println("MQTT publish failed!");
+      }
+    }
+
+    vTaskDelay(pdMS_TO_TICKS(20));
+  }
+}
+
+// ---------- TASK 4: LED HEARTBEAT ----------
+void ledTask(void *parameter) {
+  pinMode(LED_PIN, OUTPUT);
+
+  for (;;) {
+    digitalWrite(LED_PIN, HIGH);
+    vTaskDelay(pdMS_TO_TICKS(500));
+
+    digitalWrite(LED_PIN, LOW);
+    vTaskDelay(pdMS_TO_TICKS(500));
+  }
+}
+
+// ---------- TASK 5: BUTTON EVENT ----------
+void buttonTask(void *parameter) {
+  pinMode(BUTTON_PIN, INPUT_PULLUP);
+
+  for (;;) {
+    if (xSemaphoreTake(buttonSemaphore, portMAX_DELAY) == pdTRUE) {
+      vTaskDelay(pdMS_TO_TICKS(50));
+
+      if (digitalRead(BUTTON_PIN) == LOW) {
+        Serial.println("Button pressed!");
+      }
+    }
+  }
+}
+
+// ---------- SETUP ----------
+void setup() {
+  Serial.begin(115200);
+  delay(500);
+
+  Wire.begin(21, 22);
+
+  Serial.println("\nWeek 3 Sensor Hub Starting...");
+
+  // Initialize LittleFS
+  if (!LittleFS.begin(true, "/littlefs", 10, "vfs")) {
+    Serial.println("LittleFS initialization failed!");
+    while (true) delay(1000);
+  }
+
+  Serial.println("LittleFS initialized!");
+
+  // Initialize MPU6050
+  if (!mpu.begin()) {
+    Serial.println("MPU6050 not found!");
+    while (true) delay(1000);
+  }
+
+  Serial.println("MPU6050 initialized!");
+
+  // Create FreeRTOS queues and semaphore
+  logQueue = xQueueCreate(QUEUE_SIZE, sizeof(SensorData));
+  mqttQueue = xQueueCreate(QUEUE_SIZE, sizeof(SensorData));
+  buttonSemaphore = xSemaphoreCreateBinary();
+
+  if (logQueue == NULL ||
+      mqttQueue == NULL ||
+      buttonSemaphore == NULL) {
+    Serial.println("FreeRTOS object creation failed!");
+    while (true) delay(1000);
+  }
+
+  pinMode(BUTTON_PIN, INPUT_PULLUP);
+  attachInterrupt(
+    digitalPinToInterrupt(BUTTON_PIN),
+    buttonISR,
+    FALLING
+  );
+
+  mqttClient.setServer(mqtt_server, mqtt_port);
+  mqttClient.setBufferSize(256);
+
+  // Create five concurrent tasks
+  xTaskCreate(sensorTask, "SensorTask", 4096, NULL, 3, NULL);
+  xTaskCreate(loggingTask, "LoggingTask", 4096, NULL, 2, NULL);
+  xTaskCreate(mqttTask, "MQTTTask", 6144, NULL, 2, NULL);
+  xTaskCreate(ledTask, "LEDTask", 2048, NULL, 1, NULL);
+  xTaskCreate(buttonTask, "ButtonTask", 2048, NULL, 2, NULL);
+
+  Serial.println("All five FreeRTOS tasks created!");
+}
+
+// ---------- LOOP ----------
+void loop() {
+  vTaskDelay(pdMS_TO_TICKS(1000));
+}
