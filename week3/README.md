@@ -136,6 +136,7 @@ Button task| 2048
 
 These values represent configured stack allocations, not measured runtime memory usage.
 
+
 12. Wokwi Simulation
 
 The project was developed and tested using the Wokwi ESP32 simulator.
@@ -143,12 +144,14 @@ The project was developed and tested using the Wokwi ESP32 simulator.
 Wokwi Project:
 https://wokwi.com/projects/483650995579975681
 
+
 13. Screenshots and Evidence
 
 The following screenshots are included in the Week 3 project folder:
 
-1. week3_circuit_output.png – Shows the ESP32 circuit and Serial Monitor output, including sensor readings, LittleFS logging and MQTT publishing.
-2. week3_mqtt_payload.png – Shows MQTT Explorer receiving sensor data, including the timestamp and acceleration_x values.
+1. week3_circuit_output.jpeg – Shows the ESP32 circuit and Serial Monitor output, including sensor readings, LittleFS logging and MQTT publishing.
+2. week3_mqtt_payload.jpeg – Shows MQTT Explorer receiving sensor data, including the timestamp and acceleration_x values.
+
 
 14. Conclusion
 
