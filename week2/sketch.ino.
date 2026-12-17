@@ -1,0 +1,238 @@
+#include <Wire.h>
+#include <Adafruit_MPU6050.h>
+#include <Adafruit_Sensor.h>
+
+Adafruit_MPU6050 mpu;
+
+#define LED_PIN 2
+#define BUTTON_PIN 4
+
+// FreeRTOS synchronization objects
+QueueHandle_t sensorQueue;
+SemaphoreHandle_t serialMutex;
+SemaphoreHandle_t buttonSemaphore;
+
+// Sensor data structure
+struct SensorData {
+  float accelerationX;
+  unsigned long timestamp;
+};
+
+// Button Interrupt Service Routine
+void IRAM_ATTR buttonISR() {
+  BaseType_t higherPriorityTaskWoken = pdFALSE;
+
+  xSemaphoreGiveFromISR(
+    buttonSemaphore,
+    &higherPriorityTaskWoken
+  );
+
+  if (higherPriorityTaskWoken) {
+    portYIELD_FROM_ISR();
+  }
+}
+
+// TASK 1: Sensor Reading - Priority 2
+void sensorTask(void *parameter) {
+  TickType_t lastWakeTime = xTaskGetTickCount();
+
+  while (1) {
+    sensors_event_t a, g, temp;
+
+    mpu.getEvent(&a, &g, &temp);
+
+    SensorData data;
+    data.accelerationX = a.acceleration.x;
+    data.timestamp = millis();
+
+    // Send sensor data through queue
+    xQueueSend(sensorQueue, &data, portMAX_DELAY);
+
+    vTaskDelayUntil(
+      &lastWakeTime,
+      pdMS_TO_TICKS(1000)
+    );
+  }
+}
+
+// TASK 2: LED Heartbeat - Priority 1
+void ledTask(void *parameter) {
+  bool ledState = false;
+  TickType_t lastWakeTime = xTaskGetTickCount();
+
+  while (1) {
+    ledState = !ledState;
+    digitalWrite(LED_PIN, ledState);
+
+    vTaskDelayUntil(
+      &lastWakeTime,
+      pdMS_TO_TICKS(500)
+    );
+  }
+}
+
+// TASK 3: Serial Reporting - Priority 1
+void serialTask(void *parameter) {
+  SensorData receivedData;
+
+  while (1) {
+    if (xQueueReceive(
+          sensorQueue,
+          &receivedData,
+          portMAX_DELAY
+        ) == pdTRUE) {
+
+      xSemaphoreTake(serialMutex, portMAX_DELAY);
+
+      Serial.print("Sensor Reading: ");
+      Serial.print(receivedData.accelerationX);
+      Serial.print(" | Timestamp: ");
+      Serial.print(receivedData.timestamp);
+      Serial.println(" ms");
+
+      xSemaphoreGive(serialMutex);
+    }
+  }
+}
+
+// TASK 4: Button Event Handler - Priority 2
+void buttonTask(void *parameter) {
+  while (1) {
+    if (xSemaphoreTake(
+          buttonSemaphore,
+          portMAX_DELAY
+        ) == pdTRUE) {
+
+      xSemaphoreTake(serialMutex, portMAX_DELAY);
+
+      Serial.println(
+        "Button pressed! Interrupt event received."
+      );
+
+      xSemaphoreGive(serialMutex);
+    }
+  }
+}
+
+// TASK 5A: Serial demonstration WITHOUT mutex
+void demoTaskA(void *parameter) {
+  for (int i = 0; i < 3; i++) {
+    Serial.print("[Task A] Start ");
+    vTaskDelay(pdMS_TO_TICKS(10));
+    Serial.println("End");
+  }
+
+  vTaskDelete(NULL);
+}
+
+void demoTaskB(void *parameter) {
+  for (int i = 0; i < 3; i++) {
+    Serial.print("[Task B] Start ");
+    vTaskDelay(pdMS_TO_TICKS(10));
+    Serial.println("End");
+  }
+
+  vTaskDelete(NULL);
+}
+
+// TASK 5B: Serial demonstration WITH mutex
+void demoMutexTaskA(void *parameter) {
+  for (int i = 0; i < 3; i++) {
+    xSemaphoreTake(serialMutex, portMAX_DELAY);
+
+    Serial.print("[Mutex Task A] Start ");
+    vTaskDelay(pdMS_TO_TICKS(10));
+    Serial.println("End");
+
+    xSemaphoreGive(serialMutex);
+  }
+
+  vTaskDelete(NULL);
+}
+
+void demoMutexTaskB(void *parameter) {
+  for (int i = 0; i < 3; i++) {
+    xSemaphoreTake(serialMutex, portMAX_DELAY);
+
+    Serial.print("[Mutex Task B] Start ");
+    vTaskDelay(pdMS_TO_TICKS(10));
+    Serial.println("End");
+
+    xSemaphoreGive(serialMutex);
+  }
+
+  vTaskDelete(NULL);
+}
+
+// SETUP
+void setup() {
+  Serial.begin(115200);
+
+  pinMode(LED_PIN, OUTPUT);
+  pinMode(BUTTON_PIN, INPUT_PULLUP);
+
+  Wire.begin(21, 22);
+
+  if (!mpu.begin()) {
+    Serial.println("MPU6050 not found!");
+
+    while (1) {
+      vTaskDelay(pdMS_TO_TICKS(100));
+    }
+  }
+
+  Serial.println("MPU6050 initialized!");
+
+  // Create queue and semaphores
+  sensorQueue = xQueueCreate(5, sizeof(SensorData));
+  serialMutex = xSemaphoreCreateMutex();
+  buttonSemaphore = xSemaphoreCreateBinary();
+
+  if (sensorQueue == NULL ||
+      serialMutex == NULL ||
+      buttonSemaphore == NULL) {
+
+    Serial.println("Synchronization object creation failed!");
+
+    while (1) {
+      vTaskDelay(pdMS_TO_TICKS(100));
+    }
+  }
+
+  // Attach button interrupt
+  attachInterrupt(
+    digitalPinToInterrupt(BUTTON_PIN),
+    buttonISR,
+    FALLING
+  );
+
+  // Demonstration WITHOUT mutex
+  Serial.println("=== WITHOUT MUTEX ===");
+
+  xTaskCreate(demoTaskA, "Demo A", 2048, NULL, 1, NULL);
+  xTaskCreate(demoTaskB, "Demo B", 2048, NULL, 1, NULL);
+
+  vTaskDelay(pdMS_TO_TICKS(200));
+
+  // Demonstration WITH mutex
+  Serial.println("=== WITH MUTEX ===");
+
+  xTaskCreate(
+    demoMutexTaskA, "Mutex A", 2048, NULL, 1, NULL
+  );
+
+  xTaskCreate(
+    demoMutexTaskB, "Mutex B", 2048, NULL, 1, NULL
+  );
+
+  // Main application tasks
+  xTaskCreate(sensorTask, "Sensor Task", 4096, NULL, 2, NULL);
+  xTaskCreate(ledTask, "LED Task", 2048, NULL, 1, NULL);
+  xTaskCreate(serialTask, "Serial Task", 4096, NULL, 1, NULL);
+  xTaskCreate(buttonTask, "Button Task", 2048, NULL, 2, NULL);
+}
+
+// LOOP
+void loop() {
+  vTaskDelay(pdMS_TO_TICKS(1000));
+}
