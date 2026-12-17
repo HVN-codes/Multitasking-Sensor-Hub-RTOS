@@ -22,49 +22,49 @@ Each task has a different priority and execution period.
 
 3. Pin Configuration and Connections
 
-Component| Component Pin| ESP32 Pin
-MPU6050| VCC| 3.3V
-MPU6050| GND| GND
-MPU6050| SDA| GPIO 21
-MPU6050| SCL| GPIO 22
-LED| Anode (+)| GPIO 2 through 220 Ω resistor
-LED| Cathode (-)| GND
-Pushbutton| One terminal| GPIO 4
-Pushbutton| Other terminal| GND
+| Component | Component Pin | ESP32 Pin |
+|---|---|---|
+| MPU6050 | VCC | 3.3V |
+| MPU6050 | GND | GND |
+| MPU6050 | SDA | GPIO 21 |
+| MPU6050 | SCL | GPIO 22 |
+| LED | Anode (+) | GPIO 2 through 220 Ω resistor |
+| LED | Cathode (-) | GND |
+| Pushbutton | One terminal | GPIO 4 |
+| Pushbutton | Other terminal | GND |
 
-GPIO Configuration
+# GPIO Configuration
 
 - GPIO 2: LED output.
 - GPIO 21: I2C SDA.
 - GPIO 22: I2C SCL.
 - GPIO 4: Pushbutton connection.
 
-I2C is initialized using "Wire.begin(21, 22)".
+I2C is initialized using `Wire.begin(21, 22)`.
+
 
 4. FreeRTOS Task Implementation
 
-Three independent tasks are created using "xTaskCreate()".
+Three independent tasks are created using `xTaskCreate()`.
 
-Task| Function| Priority| Execution Period
-Sensor Task| Reads MPU6050 data| 2| 1000 ms
-LED Task| Toggles LED heartbeat| 1| 500 ms
-Serial Task| Reports system status| 1| 2000 ms
+| Task | Function | Priority | Execution Period |
+|---|---|---:|---:|
+| Sensor Task | Reads MPU6050 data | 2 | 1000 ms |
+| LED Task | Toggles LED heartbeat | 1 | 500 ms |
+| Serial Task | Reports system status | 1 | 2000 ms |
 
-Task Description
+### Task Description
 
-1. Sensor Task
-
+**1. Sensor Task**
 - Reads acceleration data from the MPU6050.
 - Displays sensor readings through the Serial Monitor.
 - Executes every 1000 ms.
 
-2. LED Heartbeat Task
-
+**2. LED Heartbeat Task**
 - Toggles the LED ON and OFF.
 - Executes every 500 ms.
 
-3. Serial Reporting Task
-
+**3. Serial Reporting Task**
 - Displays ESP32 sensor hub running status.
 - Executes every 2000 ms.
 
@@ -112,9 +112,9 @@ All three task execution periods were verified through timestamp measurements.
 
 8. Circuit and Timing Output
 
-The following screenshot contains the ESP32 circuit and Serial Monitor timing output.
+The circuit and Serial Monitor timing screenshot is available in the `week1` folder.
 
-Screenshot file: "week1_circuit_and_timing.png"
+**File name:** `week1_circuit_and_timing.png`
 
 9. Wokwi Simulation
 
