@@ -120,8 +120,8 @@ The following screenshots will be added as testing evidence:
 
 Screenshot filename| Description
 "week4_circuit.png"| Complete Wokwi circuit
-"watchdog_test.png"| Simulated hang detection and system reset
-"stack_monitor.png"| Stack high-water mark output
+"week4_watchdog_test.png"| Simulated hang detection and system reset
+"week4_stackmonitor.png"| Stack high-water mark output
 "soak_test_report.png"| Final one-hour soak-test report
 
 Demo Video
