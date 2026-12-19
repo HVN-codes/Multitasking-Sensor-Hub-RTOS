@@ -103,20 +103,21 @@ The one-hour report therefore remains pending. No one-hour dropped-reading, reco
 Testing and Validation
 
 Test| Result
-ESP32 initialization| Passed
-MPU6050 initialization| Passed
-LittleFS logging| Passed
-Log file rotation| Passed
-Initial Wi-Fi connection| Passed
-Initial MQTT connection| Passed
-MQTT message publishing| Passed initially
-MQTT reconnection during gateway failure| Unstable
-Watchdog heartbeat monitoring| Demonstrated
-Simulated hang detection| Demonstrated
-Watchdog recovery| Verify reset evidence
-Task stack monitoring| Demonstrated
-Heap memory monitoring| Demonstrated
-One-hour soak test| Not completed
+ESP32 initialization            | Passed
+MPU6050 initialization          | Passed
+LittleFS logging                | Passed
+Log file rotation               | Passed
+Initial Wi-Fi connection        | Passed
+Initial MQTT connection         | Passed
+MQTT message publishing         | Passed initially
+MQTT reconnection during
+gateway failure                 | Unstable
+Watchdog heartbeat monitoring   | Demonstrated
+Simulated hang detection        | Demonstrated
+Watchdog recovery               | Demonstrated
+Task stack monitoring           | Demonstrated
+Heap memory monitoring          | Demonstrated
+One-hour soak test              | Not completed - simulator gateway limitation
 
 Simulation Limitations
 
@@ -135,16 +136,17 @@ Screenshots and Evidence
 The following screenshots document the project tests:
 
 - "week4_circuit.jpeg" – Circuit setup
-- "watchdog_test.jpeg" – Watchdog monitoring and simulated hang
-- "stack_monitor.png" – Task stack monitoring
-- "mqtt_success.png" – Successful MQTT communication
+- "week4_watchdog_test.jpeg" – Watchdog monitoring and simulated hang
+- "week4_stackmonitor.jpeg" – Task stack monitoring
 - "soak_test_report.png" – Extended test and gateway disconnection evidence
 
 Demo Video
 
 YouTube Demo Link:
+https://youtu.be/iAdyLWmJ_Gg?si=Tcrv6KFeMpxQjFkD
 
-[Paste your YouTube demo link here]
+Simulation Link
+https://wokwi.com/projects/483768712468790273
 
 Tools and Technologies
 
