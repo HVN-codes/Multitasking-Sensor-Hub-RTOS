@@ -1,148 +1,166 @@
-Week 4 – Watchdog, Stack Monitoring and Soak Testing
+Week 4 – Multitasking Sensor Hub with FreeRTOS
 
 Project Overview
 
-This project extends the Multitasking Sensor Hub using ESP32 and FreeRTOS.
+This project implements a multitasking sensor hub using an ESP32 and FreeRTOS. It collects sensor data from an MPU6050, stores readings in LittleFS, publishes data through MQTT, and monitors task execution using the ESP32 Task Watchdog Timer.
 
-Week 4 focuses on system reliability, fault detection, recovery, stack monitoring and long-duration testing.
+The system also monitors task stack usage and heap memory to evaluate resource utilization and reliability.
 
 Objectives
 
-- Enable the ESP32 Task Watchdog Timer.
-- Detect simulated task failures using heartbeat monitoring.
-- Recover the system when a task becomes unresponsive.
-- Monitor FreeRTOS task stack high-water marks.
-- Measure heap memory usage.
-- Perform a one-hour continuous soak test.
-- Track dropped sensor readings and Wi-Fi/MQTT reconnections.
+- Implement multitasking using FreeRTOS.
+- Enable the Task Watchdog Timer (TWDT).
+- Detect and recover from a simulated task hang.
+- Monitor task stack high-water marks.
+- Monitor available heap memory.
+- Test system operation over an extended duration.
+- Report dropped readings and network reconnections.
 
 Hardware Components
 
 - ESP32 DevKit
-- MPU6050 Accelerometer and Gyroscope
-- Push Button
+- MPU6050 accelerometer and gyroscope
+- Push button
 - LED
-- 220Ω Resistor
+- 220Ω resistor
+- Jumper wires
 
 Circuit Connections
 
-Component| ESP32 GPIO
+Component| ESP32 Pin
+MPU6050 VCC| 3V3
+MPU6050 GND| GND
 MPU6050 SDA| GPIO 21
 MPU6050 SCL| GPIO 22
 Push Button| GPIO 4
 LED| GPIO 2
 
-MPU6050 VCC is connected to 3.3V and GND to GND. The push button uses INPUT_PULLUP. The LED is connected through a 220Ω resistor.
+The LED is connected in series with a 220Ω resistor.
 
 FreeRTOS Task Architecture
 
-The system uses six FreeRTOS tasks.
+The application uses six FreeRTOS tasks.
 
-Task| Priority| Function
-Sensor Task| 3| Reads MPU6050 data every second
-Logging Task| 2| Stores sensor readings in LittleFS
-MQTT Task| 2| Publishes sensor data using MQTT
-LED Task| 1| Generates LED heartbeat
-Button Task| 2| Handles button events using a semaphore
-Watchdog Task| 4| Monitors task heartbeats and system health
+Task| Responsibility
+sensorTask| Reads MPU6050 sensor data
+loggingTask| Stores readings in LittleFS
+mqttTask| Connects to MQTT and publishes sensor data
+ledTask| Controls the LED heartbeat
+buttonTask| Handles button events using a semaphore
+watchdogTask| Monitors task heartbeats and watchdog status
+
+Queues are used to transfer sensor readings between tasks.
 
 Watchdog Implementation
 
-The ESP32 Task Watchdog Timer is configured with an 8-second timeout.
+The ESP32 Task Watchdog Timer (TWDT) is configured to detect tasks that stop making progress.
 
-The watchdog monitor checks the sensor and LED task heartbeats every two seconds.
+- Task heartbeats are monitored.
+- A simulated hang can be triggered using the serial command "H".
+- The watchdog detects the missing heartbeat.
+- The recovery mechanism initiates a system restart.
 
-If a heartbeat stops:
-
-1. The watchdog detects the missing heartbeat.
-2. Watchdog feeding is withheld.
-3. The Task Watchdog triggers a system reset.
-4. A fallback restart is available if the platform does not automatically reset.
-
-A simulated sensor failure can be activated by entering "H" in the Serial Monitor.
+Use the serial command "h" to disable the simulated hang mode, where supported by the running firmware.
 
 Stack Monitoring
 
-The function "uxTaskGetStackHighWaterMark()" is used to monitor the minimum remaining stack space of each task.
+Task stack usage is monitored using:
 
-Stack usage is printed every 60 seconds.
+"uxTaskGetStackHighWaterMark()"
+
+The firmware periodically reports the stack high-water mark for each task. These values help identify tasks that may require larger stack allocations.
+
+Heap Memory Monitoring
+
+The firmware monitors available heap memory using ESP32 heap information functions.
 
 The report includes:
 
-- Sensor Task
-- Logging Task
-- MQTT Task
-- LED Task
-- Button Task
-- Watchdog Task
+- Current free heap.
+- Minimum free heap observed.
 
-Memory Monitoring
-
-The project monitors:
-
-- Current free heap memory using "ESP.getFreeHeap()".
-- Minimum free heap memory using "ESP.getMinFreeHeap()".
-- Minimum remaining task stack space.
+These values help evaluate memory usage during operation.
 
 One-Hour Soak Test
 
-The system is designed to run continuously for one hour.
+Status: Partially completed
 
-The final report includes:
+The project was tested using the Wokwi online simulator.
 
-- Log queue dropped readings
-- MQTT queue dropped readings
-- Wi-Fi reconnections
-- MQTT reconnections
-- Current free heap
-- Minimum free heap
-- Task stack high-water marks
+During the extended test:
 
-Soak Test Status: Pending completion and actual result collection.
+- Sensor readings continued to be generated.
+- LittleFS logging continued successfully.
+- MQTT communication worked initially.
+- After approximately 8–10 minutes, the Wokwi Public IoT Gateway disconnected.
+- MQTT reconnection attempts repeatedly failed with PubSubClient connection state "-2".
+- Restarting the simulation restored connectivity temporarily.
+
+The complete one-hour soak test could not be finished because the simulator's gateway connection was unstable.
+
+The one-hour report therefore remains pending. No one-hour dropped-reading, reconnection, or memory statistics are claimed.
 
 Testing and Validation
 
-Test| Status
+Test| Result
 ESP32 initialization| Passed
 MPU6050 initialization| Passed
 LittleFS logging| Passed
-Wi-Fi connection| Passed
-MQTT publishing| Passed
-Watchdog heartbeat monitoring| Passed
-Simulated hang detection| Passed
-Watchdog-triggered system reset| Passed
-Task stack monitoring| Passed
-One-hour soak test| Pending
+Log file rotation| Passed
+Initial Wi-Fi connection| Passed
+Initial MQTT connection| Passed
+MQTT message publishing| Passed initially
+MQTT reconnection during gateway failure| Unstable
+Watchdog heartbeat monitoring| Demonstrated
+Simulated hang detection| Demonstrated
+Watchdog recovery| Verify reset evidence
+Task stack monitoring| Demonstrated
+Heap memory monitoring| Demonstrated
+One-hour soak test| Not completed
 
-Screenshots
+Simulation Limitations
 
-The following screenshots will be added as testing evidence:
+The project was tested using the Wokwi online ESP32 simulator because physical ESP32 hardware was not available.
 
-Screenshot filename| Description
-"week4_circuit.png"| Complete Wokwi circuit
-"week4_watchdog_test.png"| Simulated hang detection and system reset
-"week4_stackmonitor.png"| Stack high-water mark output
-"soak_test_report.png"| Final one-hour soak-test report
+During extended testing, the Wokwi Public IoT Gateway unexpectedly disconnected. This interrupted the ESP32's external MQTT communication. Reconnection attempts from the firmware could not restore the gateway connection while it remained unavailable.
+
+Local sensor processing and LittleFS logging continued during the observed MQTT failures.
+
+Changing the MQTT broker did not resolve the issue because the interruption occurred at the Wokwi gateway connection.
+
+Limitation: Continuous one-hour network operation could not be verified in the simulator. Testing with a physical ESP32 and a stable network is required for complete long-duration validation.
+
+Screenshots and Evidence
+
+The following screenshots document the project tests:
+
+- "week4_circuit.jpeg" – Circuit setup
+- "watchdog_test.jpeg" – Watchdog monitoring and simulated hang
+- "stack_monitor.png" – Task stack monitoring
+- "mqtt_success.png" – Successful MQTT communication
+- "soak_test_report.png" – Extended test and gateway disconnection evidence
 
 Demo Video
 
-Demo Video Link:
+YouTube Demo Link:
+
+[Paste your YouTube demo link here]
 
 Tools and Technologies
 
 - ESP32
 - FreeRTOS
-- Arduino Framework
+- Arduino IDE / Arduino framework
 - Wokwi Simulator
 - MPU6050
 - LittleFS
-- Wi-Fi
 - MQTT
 - HiveMQ Public Broker
-- ESP-IDF Task Watchdog API
+- MQTT Explorer
+- C/C++
 
 Conclusion
 
-Week 4 adds watchdog-based fault detection, recovery mechanisms, task stack monitoring and long-duration reliability testing to the Multitasking Sensor Hub.
+The project demonstrates multitasking with FreeRTOS, inter-task communication, sensor data acquisition, local file logging, MQTT communication, watchdog monitoring, and memory monitoring.
 
-These improvements make the system more reliable and improve its ability to detect and recover from task failures.
+The watchdog and monitoring features were demonstrated during simulation. However, the complete one-hour soak test remains pending due to the Wokwi Public IoT Gateway disconnection observed during extended testing.
